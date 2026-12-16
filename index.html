@@ -209,15 +209,27 @@ $('pdf').onclick=()=>{
  const period=periodReports();if(!period.length)return alert('No hay reportes guardados en ese periodo.');
  if(!window.jspdf)return alert('No se pudo cargar el generador PDF.');
  const {jsPDF}=window.jspdf,doc=new jsPDF({orientation:'landscape'}),from=$('from').value||period[0].date,to=$('to').value||period[period.length-1].date;
- doc.setFontSize(17);doc.text('Reporte de Resurtido - '+categoryLabel()+' (ESTATUS COMERCIAL: LINEA)',14,15);
- doc.setFontSize(10);doc.text('Periodo: '+from+' al '+to+' | Reportes diarios: '+period.length,14,22);
- doc.setFontSize(8);doc.text('Promedio diario por colaborador = piezas surtidas ÷ personal asignado ÷ días con resurtido.',14,26);
+ // Encabezado institucional Price Shoes en la primera hoja.
+ doc.setFillColor(20,38,61);doc.rect(0,0,297,29,'F');
+ doc.setTextColor(255,255,255);doc.setFontSize(16);doc.setFont(undefined,'bold');doc.text('PRICE SHOES | REPORTE DE RESURTIDO - '+categoryLabel().toUpperCase(),14,13);
+ doc.setFontSize(9);doc.setFont(undefined,'normal');doc.text('ESTATUS COMERCIAL: LINEA | Periodo: '+from+' al '+to+' | Reportes diarios: '+period.length,14,21);
+ doc.setTextColor(23,36,59);doc.setFontSize(8);doc.text('Promedio diario por colaborador = piezas surtidas ÷ personal asignado ÷ días con resurtido.',14,35);
  const totals=periodRows();
- doc.autoTable({startY:31,head:[['Tienda','Estado','Personal asignado','Modelos distintos','Piezas surtidas','Promedio diario piezas / colaborador','Importe surtido','Días con resurtido']],body:totals.map(x=>[x.store,x.active?'Con resurtido':'SIN RESURTIDOS',assignedStaff(x.store),x.exhibits,x.pieces,formatDailyAverage(x.pieces,x.store,x.days),money(x.money),x.days]),styles:{fontSize:7,cellPadding:1.8},headStyles:{fillColor:[20,38,61]},didParseCell:data=>{if(data.section==='body'&&data.column.index===1&&String(data.cell.raw)==='SIN RESURTIDOS'){data.cell.styles.textColor=[198,40,40];data.cell.styles.fontStyle='bold';}}});
+ doc.autoTable({startY:40,head:[['Tienda','Estado','Personal asignado','Modelos distintos','Piezas surtidas','Promedio diario piezas / colaborador','Importe surtido','Días con resurtido']],body:totals.map(x=>[x.store,x.active?'Con resurtido':'SIN RESURTIDOS',assignedStaff(x.store),x.exhibits,x.pieces,formatDailyAverage(x.pieces,x.store,x.days),money(x.money),x.days]),styles:{fontSize:7,cellPadding:1.5},headStyles:{fillColor:[36,87,214],textColor:[255,255,255],fontStyle:'bold'},alternateRowStyles:{fillColor:[242,246,252]},didParseCell:data=>{if(data.section==='body'&&data.column.index===1&&String(data.cell.raw)==='SIN RESURTIDOS'){data.cell.styles.textColor=[198,40,40];data.cell.styles.fontStyle='bold';}}});
  let y=doc.lastAutoTable.finalY+8;doc.setFontSize(13);doc.text('Resumen por día',14,y);
  doc.autoTable({startY:y+3,head:[['Fecha','Tiendas con resurtido','Modelos distintos (ID artículo)','Piezas surtidas','Importe']],body:dailyRows().map(x=>[x.date,x.stores,x.costillas,x.pieces,money(x.money)]),styles:{fontSize:8,cellPadding:2},headStyles:{fillColor:[36,87,214]}});
- y=doc.lastAutoTable.finalY+8;if(y>170){doc.addPage();y=18}doc.setFontSize(13);doc.text('Resumen por semana (lunes a domingo)',14,y);
- doc.autoTable({startY:y+3,head:[['Semana','Periodo','Días reportados','Tiendas','Modelos distintos (ID artículo)','Piezas','Importe']],body:weeklyRows().map(x=>[x.key,x.start+' al '+x.end,x.days,x.stores,x.costillas,x.pieces,money(x.money)]),styles:{fontSize:8,cellPadding:2},headStyles:{fillColor:[36,87,214]}});
+ y=doc.lastAutoTable.finalY+6;
+ const weekData=weeklyRows().map(x=>[x.key,x.start+' al '+x.end,x.days,x.stores,x.costillas,x.pieces,money(x.money)]);
+ // Regla automática: intentar colocar el resumen semanal en la misma hoja.
+ // Solo crear otra hoja si el espacio disponible no alcanza para título y tabla.
+ const estimatedWeekHeight=12+Math.max(1,weekData.length)*7;
+ if(y+estimatedWeekHeight>198){
+  doc.addPage('a4','landscape');doc.setFillColor(20,38,61);doc.rect(0,0,297,20,'F');
+  doc.setTextColor(255,255,255);doc.setFontSize(12);doc.setFont(undefined,'bold');doc.text('PRICE SHOES | CONTINUACIÓN DEL RESUMEN',14,13);
+  doc.setTextColor(23,36,59);y=29;
+ }
+ doc.setFontSize(12);doc.setFont(undefined,'bold');doc.text('Resumen por semana (lunes a domingo)',14,y);
+ doc.autoTable({startY:y+3,head:[['Semana','Periodo','Días reportados','Tiendas','Modelos distintos (ID artículo)','Piezas','Importe']],body:weekData,styles:{fontSize:7.5,cellPadding:1.5,textColor:[23,36,59]},headStyles:{fillColor:[36,87,214],textColor:[255,255,255],fontStyle:'bold'},alternateRowStyles:{fillColor:[242,246,252]}});
  if(currentCategory!=='calcetines'){doc.addPage();doc.setFontSize(13);doc.text('Desglose por tipo de exhibición',14,18);doc.autoTable({startY:23,head:[['Tipo de exhibición','Tiendas','IDs distintos','Piezas resurtidas','Importe']],body:periodExhibitionRows().map(x=>[x.exhibition,x.stores,x.ids,x.pieces,money(x.money)]),styles:{fontSize:8,cellPadding:2},headStyles:{fillColor:[36,87,214]}});}
  // Ambas tablas del control se incorporan siempre al mismo PDF, en páginas consecutivas.
  const ex=buildExhibitionControlData();
