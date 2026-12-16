@@ -143,17 +143,16 @@ function exhibitionTypeKey(value){
  if(n==='ISLA'||n.includes('ISLA'))return 'ISLA';
  return null;
 }
-// La columna E (Tipo Exhibición) y la columna H (Info Concatenada)
-// se consideran juntas: E identifica el tipo y H funciona como respaldo.
-// El número se toma de Num.Exhibición (F) o, si falta, del último bloque de H.
-function exhibitionTypeFromDetail(row){
+// Usa E como campo principal y H como respaldo para identificar el tipo.
+function exhibitionTypeFromRow(row){
  return exhibitionTypeKey(row.typeExhibition)||exhibitionTypeKey(row.info);
 }
-function exhibitionNumberFromDetail(row){
- const explicit=String(row.numExhibition||'').trim();
- if(explicit)return explicit;
- const parts=String(row.info||'').split('-').map(x=>x.trim()).filter(Boolean);
- return parts.length?parts[parts.length-1]:'';
+// Usa F como campo principal; si viene vacío, recupera el último bloque de H.
+function exhibitionNumberFromRow(row){
+ const direct=String(row.numExhibition??'').trim();
+ if(direct) return direct;
+ const parts=String(row.info||'').split('-').map(v=>v.trim()).filter(Boolean);
+ return parts.length ? parts[parts.length-1] : '';
 }
 function exhibitionStoreKey(value){
  const s=canonicalStore(value);
@@ -165,15 +164,16 @@ function renderExhibitionControl(){
  const movement=new Map();
  const items=periodItemRows().filter(x=>(Number(x.pieces)||0)>0);
  let withoutNumber=0;
+ let movementRows=0, unknownType=0;
  for(const x of items){
-  // Tipo Exhibición (E) + Info Concatenada (H); número desde F o respaldo H.
-  const type=exhibitionTypeFromDetail(x);
-  const numEx=exhibitionNumberFromDetail(x);
-  if(!type)continue;
+  const type=exhibitionTypeFromRow(x); // E; H solo si E no identifica el tipo.
+  const numEx=exhibitionNumberFromRow(x); // F; H si F está vacío.
+  if(!type){unknownType++;continue;}
   if(!numEx){withoutNumber++;continue;}
   const store=exhibitionStoreKey(x.store), key=store+'|'+type;
   if(!movement.has(key))movement.set(key,new Set());
   movement.get(key).add(numEx);
+  movementRows++;
  }
  const totals={}; EXHIBITION_TYPES.forEach(t=>totals[t]={base:0,moved:0});
  let totalBase=0,totalMoved=0;
@@ -209,7 +209,7 @@ function renderExhibitionControl(){
   return '<tr><td><b>'+store+'</b></td>'+cells+'<td class="r"><b>'+bTotal+'</b></td><td class="r"><b>'+mTotal+'</b></td></tr>';
  }).join('')+'<tr><th>TOTAL GENERAL</th>'+EXHIBITION_TYPES.map(t=>'<th class="r">'+totals[t].moved+' / '+totals[t].base+'</th>').join('')+'<th class="r">'+totalBase+'</th><th class="r">'+totalMoved+'</th></tr>';
  const note=$('exhibitionControlNote');
- if(note)note.textContent='Base de referencia: '+totalBase+' exhibiciones en 17 tiendas. Costillas: 740, tomadas de la columna C del archivo COSTILLAS COMPLETAS (1).xlsx; los demás tipos proceden de Exhibiciones (32). Barco de Querétaro excluido. En el periodo seleccionado se identificaron '+totalMoved+' números de exhibición con movimiento. '+withoutNumber+' renglones con piezas no tenían número de exhibición y no se pudieron asignar a una exhibición específica. Si el movimiento supera el total instalado de algún tipo, se muestra el dato real importado sin ocultarlo; conviene revisar la base de exhibiciones.';
+ if(note)note.textContent='Base de referencia: '+totalBase+' exhibiciones en 17 tiendas. Costillas: 740, tomadas de la columna C del archivo COSTILLAS COMPLETAS (1).xlsx; los demás tipos proceden de Exhibiciones (32). Barco de Querétaro excluido. En el periodo seleccionado se identificaron '+totalMoved+' exhibiciones con movimiento a partir de '+movementRows+' renglones con piezas; el tipo se lee primero de E (Tipo Exhibición) y se valida/respalda con H (Info Concatenada), mientras el número se lee primero de F y después de H. '+withoutNumber+' renglones tenían piezas pero no número recuperable; '+unknownType+' no tenían tipo identificable. Si el movimiento supera el total instalado de algún tipo, se muestra el dato importado sin ocultarlo.';
 }
 
 function render(){renderYesterday();const reports=periodReports(),storeRows=periodRows(),active=storeRows.filter(x=>x.active);$('stores').textContent=active.length;$('pieces').textContent=storeRows.reduce((s,x)=>s+x.pieces,0).toLocaleString('es-MX');$('money').textContent=money(storeRows.reduce((s,x)=>s+x.money,0));$('exhibits').textContent=storeRows.reduce((s,x)=>s+x.exhibits,0).toLocaleString('es-MX');const from=$('from').value||'Primer reporte',to=$('to').value||'Último reporte';$('periodInfo').textContent='Reporte: '+categoryLabel().toUpperCase()+' · Periodo: '+from+' a '+to+' · '+reports.length+' reportes diarios guardados. Modelos distintos contados por ID artículo en cada reporte diario.';$('categoryNote').textContent=categoryDescription();$('catCalc').className=currentCategory==='calcetines'?'active':'secondary';$('catBags').className=currentCategory==='bolsas'?'active':'secondary';$('catBackpacks').className=currentCategory==='mochilas'?'active':'secondary';$('catTotalBags').className=currentCategory==='totalbolsas'?'active':'secondary';const q=$('search').value.trim().toUpperCase(),sf=$('statusFilter').value;let heads=[],rows=[];if(currentView==='stores'){heads=['Tienda','Estado','Personal asignado','Modelos distintos (ID artículo)','Piezas surtidas','Promedio diario piezas / colaborador','Importe surtido','Días con resurtido'];rows=storeRows.filter(x=>(!q||x.store.includes(q))&&(sf==='all'||(sf==='active'?x.active:!x.active))).sort((a,b)=>(Number(b.active)-Number(a.active))||b.money-a.money||b.pieces-a.pieces||a.store.localeCompare(b.store)).map(x=>[x.store,x.active?'Con resurtido':'SIN RESURTIDOS',assignedStaff(x.store),x.exhibits.toLocaleString('es-MX'),x.pieces.toLocaleString('es-MX'),formatDailyAverage(x.pieces,x.store,x.days),money(x.money),x.days])}else if(currentView==='days'){heads=['Fecha','Tiendas con resurtido','Modelos distintos (ID artículo)','Piezas surtidas','Importe surtido'];rows=dailyRows().map(x=>[x.date,x.stores,x.costillas.toLocaleString('es-MX'),x.pieces.toLocaleString('es-MX'),money(x.money)])}else if(currentView==='weeks'){heads=['Semana','Periodo lunes a domingo','Días reportados','Tiendas con resurtido','Modelos distintos (ID artículo)','Piezas surtidas','Importe surtido'];rows=weeklyRows().map(x=>[x.key,x.start+' al '+x.end,x.days,x.stores,x.costillas.toLocaleString('es-MX'),x.pieces.toLocaleString('es-MX'),money(x.money)])}else if(currentView==='items'){heads=['Fecha','Tienda','ID artículo','Info concatenada','Precio reportado','Piezas','Importe','Costo promedio/pieza','Tipo exhibición','Grupo catálogo','Subcategoría'];rows=periodItemRows().filter(x=>(!q||x.store.toUpperCase().includes(q)||String(x.itemId).toUpperCase().includes(q)||String(x.info).toUpperCase().includes(q))&&(sf==='all'||(sf==='active'?x.pieces>0:x.pieces<=0))).map(x=>[x.date,x.store,x.itemId,x.info,money(x.price),x.pieces.toLocaleString('es-MX'),money(x.money),money(x.avg),x.typeExhibition||'SIN TIPO',currentCategory==='calcetines'?'CALCETINES':bagCatalogType(x),currentCategory==='calcetines'?'CALCETINES':bagSubcategory(x)]);}else if(currentView==='exhibitions'){heads=['Tipo de exhibición','Tiendas con resurtido','IDs distintos','Piezas resurtidas','Importe resurtido'];rows=periodExhibitionRows().map(x=>[x.exhibition,x.stores,x.ids,x.pieces.toLocaleString('es-MX'),money(x.money)]);}else{heads=['Fecha','Tienda','Estado','Modelos distintos (ID artículo)','Piezas surtidas','Importe surtido'];rows=reports.flatMap(r=>{const byStore=new Map((r.rows||[]).map(x=>[canonicalStore(x.store),x]));return STANDARD_STORES.map(store=>{const x=byStore.get(store)||{store,pieces:0,money:0,exhibits:0,active:false};return {date:r.date,...x,store}}).filter(x=>(!q||x.store.includes(q))&&(sf==='all'||(sf==='active'?x.active:!x.active))).sort((a,b)=>b.money-a.money||b.pieces-a.pieces||a.store.localeCompare(b.store)).map(x=>[r.date,x.store,x.active?'Con resurtido':'SIN RESURTIDOS',((+x.money||0)>0?(+x.exhibits||0):0).toLocaleString('es-MX'),(+x.pieces||0).toLocaleString('es-MX'),money(x.money)])})}renderAnalytics();renderExhibitionControl();$('head').innerHTML='<tr>'+heads.map(h=>'<th>'+h+'</th>').join('')+'</tr>';$('rows').innerHTML=rows.length?rows.map(row=>'<tr>'+row.map((c,i)=>'<td'+(i>1?' class="r"':'')+'>'+(String(c).includes('Con resurtido')?'<span class="pill">'+c+'</span>':(String(c)==='SIN RESURTIDOS'?'<span class="no-resurtido">'+c+'</span>':c))+'</td>').join('')+'</tr>').join(''):'<tr><td colspan="'+heads.length+'">No hay datos en el periodo seleccionado.</td></tr>';$('viewStores').className=currentView==='stores'?'':'secondary';$('viewDays').className=currentView==='days'?'':'secondary';$('viewWeeks').className=currentView==='weeks'?'':'secondary';$('viewDetail').className=currentView==='detail'?'':'secondary';$('viewItems').className=currentView==='items'?'':'secondary';$('viewExhibitions').className=currentView==='exhibitions'?'':'secondary';}
