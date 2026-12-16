@@ -15,7 +15,7 @@
 <h2>CONTROL DE EXHIBICIONES · TOTAL INSTALADO VS. CON MOVIMIENTO</h2>
 <p class="section-explainer">Compara el total de exhibiciones instaladas por tipo con las que registraron movimiento en el periodo. Los valores son exhibiciones, no piezas. El porcentaje se calcula sobre el total instalado.</p>
 <div id="exhibitionKpis" class="cards" style="grid-template-columns:repeat(auto-fit,minmax(145px,1fr))"></div>
-<div style="overflow:auto;margin-top:12px"><h3>Resumen por tipo de exhibición</h3><table><thead><tr><th>Tipo</th><th class="r">Total instalado</th><th class="r">Con movimiento</th><th class="r">Sin movimiento</th><th class="r">% con movimiento</th><th class="r">Piezas surtidas</th><th class="r">Importe surtido ($)</th></tr></thead><tbody id="exhibitionTypeRows"></tbody></table></div>
+<div style="overflow:auto;margin-top:12px"><h3>Resumen por tipo de exhibición</h3><table><thead><tr><th>Tipo</th><th class="r">Total instalado</th><th class="r">Con movimiento</th><th class="r">Sin movimiento</th><th class="r">% con movimiento</th><th class="r">Piezas surtidas</th><th class="r">Importe surtido</th></tr></thead><tbody id="exhibitionTypeRows"></tbody></table></div>
 <div style="overflow:auto;margin-top:16px"><h3>Detalle por tienda y tipo</h3><p class="note">Cada celda muestra exhibiciones con movimiento / total instalado. El total de Costillas (740) procede de la columna C del archivo COSTILLAS COMPLETAS (1).xlsx; los demás tipos proceden de Exhibiciones (32). El movimiento se calcula con el número de exhibición del detalle diario importado.</p><table><thead id="exhibitionMatrixHead"></thead><tbody id="exhibitionMatrixRows"></tbody></table></div>
 <p class="note" id="exhibitionControlNote"></p>
 </section>
@@ -151,7 +151,7 @@ function exhibitionStoreKey(value){
  return s;
 }
 function buildExhibitionControlData(){
- const baseRows=Object.entries(EXHIBITION_BASE), movement=new Map();
+ const baseRows=Object.entries(EXHIBITION_BASE), movement=new Map(), amounts=new Map();
  // Leer el detalle original guardado, no el resumen agregado de la categoría.
  // Así se conserva Tipo Exhibición (columna E) y Num.Exhibición (columna F).
  const from=$('from').value,to=$('to').value;
@@ -179,51 +179,47 @@ function buildExhibitionControlData(){
   const key=exhibitionStoreKey(x.store)+'|'+type;
   if(!movement.has(key))movement.set(key,new Set());
   movement.get(key).add(numEx);
+  if(!amounts.has(key))amounts.set(key,{pieces:0,money:0});
+  const amount=amounts.get(key);
+  amount.pieces+=Number(x.pieces)||0;
+  amount.money+=Number(x.money)||0;
  }
- const totals={};EXHIBITION_TYPES.forEach(t=>totals[t]={base:0,moved:0});
- let totalBase=0,totalMoved=0;
+ const totals={};EXHIBITION_TYPES.forEach(t=>totals[t]={base:0,moved:0,pieces:0,money:0});
+ let totalBase=0,totalMoved=0,totalPieces=0,totalMoney=0;
  for(const [store,types] of baseRows)for(const t of EXHIBITION_TYPES){
   const b=Number(types[t]||0),m=movement.get(exhibitionStoreKey(store)+'|'+t)?.size||0;
-  totals[t].base+=b;totals[t].moved+=m;totalBase+=b;totalMoved+=m;
+  const amount=amounts.get(exhibitionStoreKey(store)+'|'+t)||{pieces:0,money:0};
+  totals[t].base+=b;totals[t].moved+=m;totals[t].pieces+=amount.pieces;totals[t].money+=amount.money;
+  totalBase+=b;totalMoved+=m;totalPieces+=amount.pieces;totalMoney+=amount.money;
  }
- return {baseRows,movement,totals,totalBase,totalMoved,totalNoMove:Math.max(0,totalBase-totalMoved),withoutNumber,eligibleRows};
+ return {baseRows,movement,amounts,totals,totalBase,totalMoved,totalNoMove:Math.max(0,totalBase-totalMoved),totalPieces,totalMoney,withoutNumber,eligibleRows};
 }
 function renderExhibitionControl(){
- const {baseRows,movement,totals,totalBase,totalMoved,totalNoMove,withoutNumber}=buildExhibitionControlData();
+ const {baseRows,movement,amounts,totals,totalBase,totalMoved,totalNoMove,totalPieces,totalMoney,withoutNumber}=buildExhibitionControlData();
  const overallPct=totalBase?Math.min(100,totalMoved/totalBase*100):0;
  const kpis=[['Total de exhibiciones instaladas',totalBase],['Exhibiciones con movimiento',totalMoved],['Exhibiciones sin movimiento',totalNoMove],['Porcentaje de exhibiciones con movimiento',overallPct.toFixed(1)+'%']];
  const kpi=$('exhibitionKpis');
  if(kpi)kpi.innerHTML=kpis.map(x=>'<div class="card">'+x[0]+'<div class="num">'+x[1].toLocaleString('es-MX')+'</div></div>').join('');
- const typeMovementTotals=new Map();
- for(const x of periodItemRows()){
-  const key=exhibitionTypeKey(x.typeExhibition);
-  if(!key)continue;
-  const z=typeMovementTotals.get(key)||{pieces:0,money:0};
-  z.pieces+=Number(x.pieces)||0;z.money+=Number(x.money)||0;typeMovementTotals.set(key,z);
- }
- const totalPieces=[...typeMovementTotals.values()].reduce((a,x)=>a+x.pieces,0);
- const totalMoney=[...typeMovementTotals.values()].reduce((a,x)=>a+x.money,0);
  const typeBody=$('exhibitionTypeRows');
  if(typeBody)typeBody.innerHTML=EXHIBITION_TYPES.map(t=>{
-  const b=totals[t].base,m=totals[t].moved,n=Math.max(0,b-m),p=b?Math.min(100,m/b*100):0,z=typeMovementTotals.get(t)||{pieces:0,money:0};
-  return '<tr><td><b>'+t.replaceAll('_',' ')+'</b></td><td class="r">'+b+'</td><td class="r">'+m+'</td><td class="r">'+n+'</td><td class="r">'+p.toFixed(1)+'%</td><td class="r">'+z.pieces.toLocaleString('es-MX')+'</td><td class="r">'+money(z.money)+'</td></tr>';
+  const z=totals[t],b=z.base,m=z.moved,n=Math.max(0,b-m),pct=b?Math.min(100,m/b*100):0;
+  return '<tr><td><b>'+t.replaceAll('_',' ')+'</b></td><td class="r">'+b+'</td><td class="r">'+m+'</td><td class="r">'+n+'</td><td class="r">'+pct.toFixed(1)+'%</td><td class="r">'+z.pieces.toLocaleString('es-MX')+'</td><td class="r">'+money(z.money)+'</td></tr>';
  }).join('')+'<tr><th>TOTAL GENERAL</th><th class="r">'+totalBase+'</th><th class="r">'+totalMoved+'</th><th class="r">'+totalNoMove+'</th><th class="r">'+overallPct.toFixed(1)+'%</th><th class="r">'+totalPieces.toLocaleString('es-MX')+'</th><th class="r">'+money(totalMoney)+'</th></tr>';
  const head=$('exhibitionMatrixHead'),body=$('exhibitionMatrixRows');
- if(head)head.innerHTML='<tr><th>Tienda</th>'+EXHIBITION_TYPES.map(t=>'<th class="r">'+t.replaceAll('_',' ')+'<br><small>con mov. / instalado · %</small></th>').join('')+'<th class="r">Total instalado</th><th class="r">Con movimiento</th><th class="r">Sin movimiento</th><th class="r">% con movimiento</th></tr>';
+ if(head)head.innerHTML='<tr><th>Tienda</th>'+EXHIBITION_TYPES.map(t=>'<th class="r">'+t.replaceAll('_',' ')+'<br><small>con mov. / instalado · %</small></th>').join('')+'<th class="r">Total instalado</th><th class="r">Con movimiento</th><th class="r">Sin movimiento</th><th class="r">% con movimiento</th><th class="r">Piezas surtidas</th><th class="r">Importe surtido</th></tr>';
  if(body)body.innerHTML=baseRows.map(([store,types])=>{
-  let bTotal=0,mTotal=0;
+  let bTotal=0,mTotal=0,pieces=0,amount=0;
   const cells=EXHIBITION_TYPES.map(t=>{
-   const b=Number(types[t]||0),m=movement.get(exhibitionStoreKey(store)+'|'+t)?.size||0,p=b?Math.min(100,m/b*100):0;
-   bTotal+=b;mTotal+=m;
-   return '<td class="r" title="Exhibiciones con movimiento / instaladas y porcentaje">'+m+' / '+b+' · '+p.toFixed(1)+'%</td>';
+   const b=Number(types[t]||0),key=exhibitionStoreKey(store)+'|'+t,m=movement.get(key)?.size||0,pct=b?Math.min(100,m/b*100):0,a=amounts.get(key)||{pieces:0,money:0};
+   bTotal+=b;mTotal+=m;pieces+=a.pieces;amount+=a.money;
+   return '<td class="r" title="Exhibiciones con movimiento / instaladas y porcentaje">'+m+' / '+b+' · '+pct.toFixed(1)+'%</td>';
   }).join('');
   const noMove=Math.max(0,bTotal-mTotal),pct=bTotal?Math.min(100,mTotal/bTotal*100):0;
-  return '<tr><td><b>'+store+'</b></td>'+cells+'<td class="r">'+bTotal+'</td><td class="r"><b>'+mTotal+'</b></td><td class="r">'+noMove+'</td><td class="r"><b>'+pct.toFixed(1)+'%</b></td></tr>';
- }).join('')+'<tr><th>TOTAL GENERAL</th>'+EXHIBITION_TYPES.map(t=>{const b=totals[t].base,m=totals[t].moved,p=b?Math.min(100,m/b*100):0;return '<th class="r">'+m+' / '+b+' · '+p.toFixed(1)+'%</th>'}).join('')+'<th class="r">'+totalBase+'</th><th class="r">'+totalMoved+'</th><th class="r">'+totalNoMove+'</th><th class="r">'+overallPct.toFixed(1)+'%</th></tr>';
+  return '<tr><td><b>'+store+'</b></td>'+cells+'<td class="r">'+bTotal+'</td><td class="r"><b>'+mTotal+'</b></td><td class="r">'+noMove+'</td><td class="r"><b>'+pct.toFixed(1)+'%</b></td><td class="r">'+pieces.toLocaleString('es-MX')+'</td><td class="r">'+money(amount)+'</td></tr>';
+ }).join('')+'<tr><th>TOTAL GENERAL</th>'+EXHIBITION_TYPES.map(t=>{const b=totals[t].base,m=totals[t].moved,p=b?Math.min(100,m/b*100):0;return '<th class="r">'+m+' / '+b+' · '+p.toFixed(1)+'%</th>'}).join('')+'<th class="r">'+totalBase+'</th><th class="r">'+totalMoved+'</th><th class="r">'+totalNoMove+'</th><th class="r">'+overallPct.toFixed(1)+'%</th><th class="r">'+totalPieces.toLocaleString('es-MX')+'</th><th class="r">'+money(totalMoney)+'</th></tr>';
  const note=$('exhibitionControlNote');
- if(note)note.textContent='Base de referencia: '+totalBase+' exhibiciones instaladas en 17 tiendas. Costillas: 740, tomadas de la columna C del archivo COSTILLAS COMPLETAS (1).xlsx; los demás tipos proceden de Exhibiciones (32). Barco está excluido. Porcentaje general de exhibiciones con movimiento: '+overallPct.toFixed(1)+'%. '+withoutNumber+' renglones con piezas no tenían número de exhibición y no se pudieron asignar a una exhibición específica.';
+ if(note)note.textContent='Base de referencia: '+totalBase+' exhibiciones instaladas en 17 tiendas. Costillas: 740, tomadas de la columna C del archivo COSTILLAS COMPLETAS (1).xlsx; los demás tipos proceden de Exhibiciones (32). Barco está excluido. Piezas e importe se suman desde los registros originales de la categoría seleccionada con número de exhibición identificable. Porcentaje general de exhibiciones con movimiento: '+overallPct.toFixed(1)+'%. '+withoutNumber+' renglones con piezas no tenían número de exhibición y no se pudieron asignar a una exhibición específica.';
 }
-
 function render(){renderYesterday();const reports=periodReports(),storeRows=periodRows(),active=storeRows.filter(x=>x.active);$('stores').textContent=active.length;$('pieces').textContent=storeRows.reduce((s,x)=>s+x.pieces,0).toLocaleString('es-MX');$('money').textContent=money(storeRows.reduce((s,x)=>s+x.money,0));$('exhibits').textContent=storeRows.reduce((s,x)=>s+x.exhibits,0).toLocaleString('es-MX');const from=$('from').value||'Primer reporte',to=$('to').value||'Último reporte';$('periodInfo').textContent='Reporte: '+categoryLabel().toUpperCase()+' · Periodo: '+from+' a '+to+' · '+reports.length+' reportes diarios guardados. Modelos distintos contados por ID artículo en cada reporte diario.';$('categoryNote').textContent=categoryDescription();$('catCalc').className=currentCategory==='calcetines'?'active':'secondary';$('catBags').className=currentCategory==='bolsas'?'active':'secondary';$('catBackpacks').className=currentCategory==='mochilas'?'active':'secondary';$('catTotalBags').className=currentCategory==='totalbolsas'?'active':'secondary';const q=$('search').value.trim().toUpperCase(),sf=$('statusFilter').value;let heads=[],rows=[];if(currentView==='stores'){heads=['Tienda','Estado','Personal asignado','Modelos distintos (ID artículo)','Piezas surtidas','Promedio diario piezas / colaborador','Importe surtido','Días con resurtido'];rows=storeRows.filter(x=>(!q||x.store.includes(q))&&(sf==='all'||(sf==='active'?x.active:!x.active))).sort((a,b)=>(Number(b.active)-Number(a.active))||b.money-a.money||b.pieces-a.pieces||a.store.localeCompare(b.store)).map(x=>[x.store,x.active?'Con resurtido':'SIN RESURTIDOS',assignedStaff(x.store),x.exhibits.toLocaleString('es-MX'),x.pieces.toLocaleString('es-MX'),formatDailyAverage(x.pieces,x.store,x.days),money(x.money),x.days])}else if(currentView==='days'){heads=['Fecha','Tiendas con resurtido','Modelos distintos (ID artículo)','Piezas surtidas','Importe surtido'];rows=dailyRows().map(x=>[x.date,x.stores,x.costillas.toLocaleString('es-MX'),x.pieces.toLocaleString('es-MX'),money(x.money)])}else if(currentView==='weeks'){heads=['Semana','Periodo lunes a domingo','Días reportados','Tiendas con resurtido','Modelos distintos (ID artículo)','Piezas surtidas','Importe surtido'];rows=weeklyRows().map(x=>[x.key,x.start+' al '+x.end,x.days,x.stores,x.costillas.toLocaleString('es-MX'),x.pieces.toLocaleString('es-MX'),money(x.money)])}else if(currentView==='items'){heads=['Fecha','Tienda','ID artículo','Info concatenada','Precio reportado','Piezas','Importe','Costo promedio/pieza','Tipo exhibición','Grupo catálogo','Subcategoría'];rows=periodItemRows().filter(x=>(!q||x.store.toUpperCase().includes(q)||String(x.itemId).toUpperCase().includes(q)||String(x.info).toUpperCase().includes(q))&&(sf==='all'||(sf==='active'?x.pieces>0:x.pieces<=0))).map(x=>[x.date,x.store,x.itemId,x.info,money(x.price),x.pieces.toLocaleString('es-MX'),money(x.money),money(x.avg),x.typeExhibition||'SIN TIPO',currentCategory==='calcetines'?'CALCETINES':bagCatalogType(x),currentCategory==='calcetines'?'CALCETINES':bagSubcategory(x)]);}else if(currentView==='exhibitions'){heads=['Tipo de exhibición','Tiendas con resurtido','IDs distintos','Piezas resurtidas','Importe resurtido'];rows=periodExhibitionRows().map(x=>[x.exhibition,x.stores,x.ids,x.pieces.toLocaleString('es-MX'),money(x.money)]);}else{heads=['Fecha','Tienda','Estado','Modelos distintos (ID artículo)','Piezas surtidas','Importe surtido'];rows=reports.flatMap(r=>{const byStore=new Map((r.rows||[]).map(x=>[canonicalStore(x.store),x]));return STANDARD_STORES.map(store=>{const x=byStore.get(store)||{store,pieces:0,money:0,exhibits:0,active:false};return {date:r.date,...x,store}}).filter(x=>(!q||x.store.includes(q))&&(sf==='all'||(sf==='active'?x.active:!x.active))).sort((a,b)=>b.money-a.money||b.pieces-a.pieces||a.store.localeCompare(b.store)).map(x=>[r.date,x.store,x.active?'Con resurtido':'SIN RESURTIDOS',((+x.money||0)>0?(+x.exhibits||0):0).toLocaleString('es-MX'),(+x.pieces||0).toLocaleString('es-MX'),money(x.money)])})}renderAnalytics();renderExhibitionControl();$('head').innerHTML='<tr>'+heads.map(h=>'<th>'+h+'</th>').join('')+'</tr>';$('rows').innerHTML=rows.length?rows.map(row=>'<tr>'+row.map((c,i)=>'<td'+(i>1?' class="r"':'')+'>'+(String(c).includes('Con resurtido')?'<span class="pill">'+c+'</span>':(String(c)==='SIN RESURTIDOS'?'<span class="no-resurtido">'+c+'</span>':c))+'</td>').join('')+'</tr>').join(''):'<tr><td colspan="'+heads.length+'">No hay datos en el periodo seleccionado.</td></tr>';$('viewStores').className=currentView==='stores'?'':'secondary';$('viewDays').className=currentView==='days'?'':'secondary';$('viewWeeks').className=currentView==='weeks'?'':'secondary';$('viewDetail').className=currentView==='detail'?'':'secondary';$('viewItems').className=currentView==='items'?'':'secondary';$('viewExhibitions').className=currentView==='exhibitions'?'':'secondary';}
 function previousDayISO(){const d=new Date();d.setDate(d.getDate()-1);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}
 function dateFromFilename(name){const s=String(name||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();let m=s.match(/(?:^|[^0-9])((?:19|20)\d{2})[-_. ](0?[1-9]|1[0-2])[-_. ](0?[1-9]|[12]\d|3[01])(?:[^0-9]|$)/);if(m){const d=new Date(+m[1],+m[2]-1,+m[3]);if(d.getFullYear()===+m[1]&&d.getMonth()===+m[2]-1&&d.getDate()===+m[3])return m[1]+'-'+String(+m[2]).padStart(2,'0')+'-'+String(+m[3]).padStart(2,'0')}
@@ -267,36 +263,22 @@ $('pdf').onclick=()=>{
  doc.setTextColor(255,255,255);doc.setFontSize(15);doc.setFont(undefined,'bold');doc.text('PRICE SHOES | CONTROL DE EXHIBICIONES',14,11);
  doc.setFontSize(11);doc.text('RESUMEN POR TIPO',14,19);
  doc.setTextColor(23,36,59);doc.setFont(undefined,'normal');doc.setFontSize(9);doc.text('Periodo: '+from+' al '+to+' | Los valores representan exhibiciones, no piezas.',14,31);
- const pdfTypeTotals=new Map();
- for(const x of periodItemRows()){
-  const key=exhibitionTypeKey(x.typeExhibition);if(!key)continue;
-  const z=pdfTypeTotals.get(key)||{pieces:0,money:0};
-  z.pieces+=Number(x.pieces)||0;z.money+=Number(x.money)||0;pdfTypeTotals.set(key,z);
- }
- const pdfTotalPieces=[...pdfTypeTotals.values()].reduce((a,x)=>a+x.pieces,0);
- const pdfTotalMoney=[...pdfTypeTotals.values()].reduce((a,x)=>a+x.money,0);
- const exBody=EXHIBITION_TYPES.map(t=>{const b=ex.totals[t].base,m=ex.totals[t].moved,z=pdfTypeTotals.get(t)||{pieces:0,money:0};return [t.replaceAll('_',' '),b,m,Math.max(0,b-m),(b?Math.min(100,m/b*100):0).toFixed(1)+'%',z.pieces.toLocaleString('es-MX'),money(z.money)]});
- exBody.push(['TOTAL GENERAL',ex.totalBase,ex.totalMoved,ex.totalNoMove,(ex.totalBase?Math.min(100,ex.totalMoved/ex.totalBase*100):0).toFixed(1)+'%',pdfTotalPieces.toLocaleString('es-MX'),money(pdfTotalMoney)]);
- doc.autoTable({startY:36,head:[['Tipo de exhibición','Total instalado','Con movimiento','Sin movimiento','% con movimiento','Piezas surtidas','Importe surtido ($)']],body:exBody,styles:{fontSize:7.5,cellPadding:1.8,textColor:[23,36,59]},headStyles:{fillColor:[36,87,214],textColor:[255,255,255],fontStyle:'bold'},alternateRowStyles:{fillColor:[242,246,252]},didParseCell:d=>{if(d.section==='body'&&d.row.index===exBody.length-1)d.cell.styles.fontStyle='bold';}});
+ const exBody=EXHIBITION_TYPES.map(t=>{const z=ex.totals[t],b=z.base,m=z.moved;return [t.replaceAll('_',' '),b,m,Math.max(0,b-m),(b?Math.min(100,m/b*100):0).toFixed(1)+'%',z.pieces,money(z.money)]});
+ exBody.push(['TOTAL GENERAL',ex.totalBase,ex.totalMoved,ex.totalNoMove,(ex.totalBase?Math.min(100,ex.totalMoved/ex.totalBase*100):0).toFixed(1)+'%',ex.totalPieces,money(ex.totalMoney)]);
+ doc.autoTable({startY:36,head:[['Tipo de exhibición','Total instaladas','Con movimiento','Sin movimiento','% con movimiento','Piezas surtidas','Importe surtido']],body:exBody,styles:{fontSize:7.5,cellPadding:2,textColor:[23,36,59]},headStyles:{fillColor:[36,87,214],textColor:[255,255,255],fontStyle:'bold'},alternateRowStyles:{fillColor:[242,246,252]},didParseCell:d=>{if(d.section==='body'&&d.row.index===exBody.length-1)d.cell.styles.fontStyle='bold';}});
  doc.addPage('a4','landscape');
  doc.setFillColor(20,38,61);doc.rect(0,0,297,25,'F');
  doc.setTextColor(255,255,255);doc.setFontSize(15);doc.setFont(undefined,'bold');doc.text('PRICE SHOES | CONTROL DE EXHIBICIONES',14,11);
  doc.setFontSize(11);doc.text('DETALLE POR TIENDA Y TIPO',14,19);
  doc.setTextColor(23,36,59);doc.setFont(undefined,'normal');doc.setFontSize(9);doc.text('Cada tipo muestra exhibiciones con movimiento / instaladas y su porcentaje.',14,31);
- const matrixHead=['Tienda',...EXHIBITION_TYPES.map(t=>t.replaceAll('_',' ')+' mov./inst. · %'),'Total instalado','Con movimiento','Sin movimiento','% con movimiento','Piezas surtidas','Importe surtido ($)'];
- const matrixByStore=new Map();
- for(const x of periodItemRows()){
-  const store=canonicalStore(x.store),key=exhibitionTypeKey(x.typeExhibition);if(!key)continue;
-  const z=matrixByStore.get(store)||{pieces:0,money:0};z.pieces+=Number(x.pieces)||0;z.money+=Number(x.money)||0;matrixByStore.set(store,z);
- }
+ const matrixHead=['Tienda',...EXHIBITION_TYPES.map(t=>t.replaceAll('_',' ')+' mov./inst. · %'),'Total instalado','Con movimiento','Sin movimiento','% con movimiento','Piezas surtidas','Importe surtido'];
  const matrixBody=ex.baseRows.map(([store,types])=>{
-  let bTotal=0,mTotal=0;
-  const cells=EXHIBITION_TYPES.map(t=>{const b=Number(types[t]||0),m=ex.movement.get(exhibitionStoreKey(store)+'|'+t)?.size||0;bTotal+=b;mTotal+=m;return m+' / '+b+' · '+(b?Math.min(100,m/b*100):0).toFixed(1)+'%';});
-  const z=matrixByStore.get(canonicalStore(store))||{pieces:0,money:0};
-  return [store,...cells,bTotal,mTotal,Math.max(0,bTotal-mTotal),(bTotal?Math.min(100,mTotal/bTotal*100):0).toFixed(1)+'%',z.pieces.toLocaleString('es-MX'),money(z.money)];
+  let bTotal=0,mTotal=0,pieces=0,amount=0;
+  const cells=EXHIBITION_TYPES.map(t=>{const b=Number(types[t]||0),key=exhibitionStoreKey(store)+'|'+t,m=ex.movement.get(key)?.size||0,a=ex.amounts.get(key)||{pieces:0,money:0};bTotal+=b;mTotal+=m;pieces+=a.pieces;amount+=a.money;return m+' / '+b+' · '+(b?Math.min(100,m/b*100):0).toFixed(1)+'%';});
+  return [store,...cells,bTotal,mTotal,Math.max(0,bTotal-mTotal),(bTotal?Math.min(100,mTotal/bTotal*100):0).toFixed(1)+'%',pieces,money(amount)];
  });
- matrixBody.push(['TOTAL GENERAL',...EXHIBITION_TYPES.map(t=>{const b=ex.totals[t].base,m=ex.totals[t].moved;return m+' / '+b+' · '+(b?Math.min(100,m/b*100):0).toFixed(1)+'%';}),ex.totalBase,ex.totalMoved,ex.totalNoMove,(ex.totalBase?Math.min(100,ex.totalMoved/ex.totalBase*100):0).toFixed(1)+'%',pdfTotalPieces.toLocaleString('es-MX'),money(pdfTotalMoney)]);
- doc.autoTable({startY:36,head:[matrixHead],body:matrixBody,styles:{fontSize:6,cellPadding:1.2,overflow:'linebreak',textColor:[23,36,59]},headStyles:{fillColor:[36,87,214],textColor:[255,255,255],fontStyle:'bold'},alternateRowStyles:{fillColor:[242,246,252]},didParseCell:d=>{if(d.section==='body'&&d.row.index===matrixBody.length-1)d.cell.styles.fontStyle='bold';}});
+ matrixBody.push(['TOTAL GENERAL',...EXHIBITION_TYPES.map(t=>{const b=ex.totals[t].base,m=ex.totals[t].moved;return m+' / '+b+' · '+(b?Math.min(100,m/b*100):0).toFixed(1)+'%';}),ex.totalBase,ex.totalMoved,ex.totalNoMove,(ex.totalBase?Math.min(100,ex.totalMoved/ex.totalBase*100):0).toFixed(1)+'%',ex.totalPieces,money(ex.totalMoney)]);
+ doc.autoTable({startY:36,head:[matrixHead],body:matrixBody,styles:{fontSize:5.8,cellPadding:1.1,overflow:'linebreak',textColor:[23,36,59]},headStyles:{fillColor:[36,87,214],textColor:[255,255,255],fontStyle:'bold'},alternateRowStyles:{fillColor:[242,246,252]},didParseCell:d=>{if(d.section==='body'&&d.row.index===matrixBody.length-1)d.cell.styles.fontStyle='bold';}});
  doc.save('Resurtido_'+categoryLabel()+'_con_control_exhibiciones_'+from+'_al_'+to+'.pdf');
 };
 Promise.all([loadCatalogMap(),loadBagCatalog()]).then(()=>render());loadHistory();
