@@ -238,10 +238,7 @@ $('pdf').onclick=()=>{
  let y=doc.lastAutoTable.finalY+8;doc.setFontSize(13);doc.text('Resumen por día',14,y);
  doc.autoTable({startY:y+3,head:[['Fecha','Tiendas con resurtido','Modelos distintos (ID artículo)','Piezas surtidas','Importe']],body:dailyRows().map(x=>[x.date,x.stores,x.costillas,x.pieces,money(x.money)]),styles:{fontSize:8,cellPadding:2},headStyles:{fillColor:[36,87,214]}});
  y=doc.lastAutoTable.finalY+6;
- const weekly=weeklyRows();
- const weekData=weekly.map(x=>[x.key,x.start+' al '+x.end,x.days,x.stores,x.costillas,x.pieces,money(x.money)]);
- const weeklyTotals=weekly.reduce((a,x)=>({days:a.days+x.days,stores:a.stores+x.stores,costillas:a.costillas+x.costillas,pieces:a.pieces+x.pieces,money:a.money+x.money}),{days:0,stores:0,costillas:0,pieces:0,money:0});
- weekData.push(['TOTAL DEL PERIODO','','','','',weeklyTotals.pieces,money(weeklyTotals.money)]);
+ const weekData=weeklyRows().map(x=>[x.key,x.start+' al '+x.end,x.days,x.stores,x.costillas,x.pieces,money(x.money)]);
  // Regla automática: intentar colocar el resumen semanal en la misma hoja.
  // Solo crear otra hoja si el espacio disponible no alcanza para título y tabla.
  const estimatedWeekHeight=12+Math.max(1,weekData.length)*7;
@@ -259,19 +256,18 @@ $('pdf').onclick=()=>{
  // Identidad institucional Price Shoes: azul corporativo, azul marino y blanco.
  doc.setFillColor(20,38,61);doc.rect(0,0,297,25,'F');
  doc.setTextColor(255,255,255);doc.setFontSize(15);doc.setFont(undefined,'bold');doc.text('PRICE SHOES | CONTROL DE EXHIBICIONES',14,11);
- doc.setFontSize(11);doc.text('RESUMEN POR TIPO',14,19);
- doc.setTextColor(23,36,59);doc.setFont(undefined,'normal');doc.setFontSize(9);doc.text('Periodo: '+from+' al '+to+' | Los valores representan exhibiciones, no piezas.',14,31);
- const movementAmounts=new Map();
- periodItemRows().forEach(x=>{const type=exhibitionTypeKey(x.typeExhibition);if(!type)return;const a=movementAmounts.get(type)||{pieces:0,money:0};a.pieces+=Number(x.pieces)||0;a.money+=Number(x.money)||0;movementAmounts.set(type,a);});
- const exBody=EXHIBITION_TYPES.map(t=>{const b=ex.totals[t].base,m=ex.totals[t].moved,a=movementAmounts.get(t)||{pieces:0,money:0};return [t.replaceAll('_',' '),b,m,Math.max(0,b-m),(b?Math.min(100,m/b*100):0).toFixed(1)+'%',a.pieces,money(a.money)]});
- const movementTotals=[...movementAmounts.values()].reduce((a,x)=>({pieces:a.pieces+x.pieces,money:a.money+x.money}),{pieces:0,money:0});
- exBody.push(['TOTAL GENERAL',ex.totalBase,ex.totalMoved,ex.totalNoMove,(ex.totalBase?Math.min(100,ex.totalMoved/ex.totalBase*100):0).toFixed(1)+'%',movementTotals.pieces,money(movementTotals.money)]);
- doc.autoTable({startY:36,head:[['Tipo de exhibición','Total de exhibiciones instaladas','Exhibiciones con movimiento','Exhibiciones sin movimiento','% con movimiento','Piezas surtidas','Importe surtido']],body:exBody,styles:{fontSize:7.2,cellPadding:1.8,textColor:[23,36,59]},headStyles:{fillColor:[36,87,214],textColor:[255,255,255],fontStyle:'bold'},alternateRowStyles:{fillColor:[242,246,252]},didParseCell:d=>{if(d.section==='body'&&d.row.index===exBody.length-1)d.cell.styles.fontStyle='bold';}});
+ doc.setFontSize(11);doc.text(categoryLabel().toUpperCase()+' | RESUMEN POR TIPO',14,19);
+ doc.setTextColor(23,36,59);doc.setFont(undefined,'normal');doc.setFontSize(9);doc.text('Movimiento filtrado por: '+categoryLabel()+' | Base instalada: total general de exhibiciones de todas las categorías.',14,31);
+ doc.text('Periodo: '+from+' al '+to+' | Los valores representan exhibiciones, no piezas.',14,35);
+ const exBody=EXHIBITION_TYPES.map(t=>{const b=ex.totals[t].base,m=ex.totals[t].moved;return [t.replaceAll('_',' '),b,m,Math.max(0,b-m),(b?Math.min(100,m/b*100):0).toFixed(1)+'%']});
+ exBody.push(['TOTAL GENERAL',ex.totalBase,ex.totalMoved,ex.totalNoMove,(ex.totalBase?Math.min(100,ex.totalMoved/ex.totalBase*100):0).toFixed(1)+'%']);
+ doc.autoTable({startY:40,head:[['Tipo de exhibición','Total de exhibiciones instaladas','Exhibiciones con movimiento','Exhibiciones sin movimiento','% con movimiento']],body:exBody,styles:{fontSize:8,cellPadding:2,textColor:[23,36,59]},headStyles:{fillColor:[36,87,214],textColor:[255,255,255],fontStyle:'bold'},alternateRowStyles:{fillColor:[242,246,252]},didParseCell:d=>{if(d.section==='body'&&d.row.index===exBody.length-1)d.cell.styles.fontStyle='bold';}});
  doc.addPage('a4','landscape');
  doc.setFillColor(20,38,61);doc.rect(0,0,297,25,'F');
  doc.setTextColor(255,255,255);doc.setFontSize(15);doc.setFont(undefined,'bold');doc.text('PRICE SHOES | CONTROL DE EXHIBICIONES',14,11);
- doc.setFontSize(11);doc.text('DETALLE POR TIENDA Y TIPO',14,19);
- doc.setTextColor(23,36,59);doc.setFont(undefined,'normal');doc.setFontSize(9);doc.text('Cada tipo muestra exhibiciones con movimiento / instaladas y su porcentaje.',14,31);
+ doc.setFontSize(11);doc.text(categoryLabel().toUpperCase()+' | DETALLE POR TIENDA Y TIPO',14,19);
+ doc.setTextColor(23,36,59);doc.setFont(undefined,'normal');doc.setFontSize(9);doc.text('Movimiento filtrado por: '+categoryLabel()+' | Base instalada: total general de todas las categorías.',14,31);
+ doc.text('Cada tipo muestra exhibiciones con movimiento / instaladas y su porcentaje.',14,35);
  const matrixHead=['Tienda',...EXHIBITION_TYPES.map(t=>t.replaceAll('_',' ')+' mov./inst. · %'),'Total instalado','Con movimiento','Sin movimiento','% con movimiento'];
  const matrixBody=ex.baseRows.map(([store,types])=>{
   let bTotal=0,mTotal=0;
@@ -279,7 +275,7 @@ $('pdf').onclick=()=>{
   return [store,...cells,bTotal,mTotal,Math.max(0,bTotal-mTotal),(bTotal?Math.min(100,mTotal/bTotal*100):0).toFixed(1)+'%'];
  });
  matrixBody.push(['TOTAL GENERAL',...EXHIBITION_TYPES.map(t=>{const b=ex.totals[t].base,m=ex.totals[t].moved;return m+' / '+b+' · '+(b?Math.min(100,m/b*100):0).toFixed(1)+'%';}),ex.totalBase,ex.totalMoved,ex.totalNoMove,(ex.totalBase?Math.min(100,ex.totalMoved/ex.totalBase*100):0).toFixed(1)+'%']);
- doc.autoTable({startY:36,head:[matrixHead],body:matrixBody,styles:{fontSize:6.5,cellPadding:1.4,overflow:'linebreak',textColor:[23,36,59]},headStyles:{fillColor:[36,87,214],textColor:[255,255,255],fontStyle:'bold'},alternateRowStyles:{fillColor:[242,246,252]},didParseCell:d=>{if(d.section==='body'&&d.row.index===matrixBody.length-1)d.cell.styles.fontStyle='bold';}});
+ doc.autoTable({startY:40,head:[matrixHead],body:matrixBody,styles:{fontSize:6.5,cellPadding:1.4,overflow:'linebreak',textColor:[23,36,59]},headStyles:{fillColor:[36,87,214],textColor:[255,255,255],fontStyle:'bold'},alternateRowStyles:{fillColor:[242,246,252]},didParseCell:d=>{if(d.section==='body'&&d.row.index===matrixBody.length-1)d.cell.styles.fontStyle='bold';}});
  doc.save('Resurtido_'+categoryLabel()+'_con_control_exhibiciones_'+from+'_al_'+to+'.pdf');
 };
 Promise.all([loadCatalogMap(),loadBagCatalog()]).then(()=>render());loadHistory();
