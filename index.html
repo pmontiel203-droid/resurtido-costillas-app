@@ -16,7 +16,7 @@
 <p class="section-explainer">Compara el inventario de exhibiciones de referencia con las exhibiciones que registraron piezas surtidas en el periodo seleccionado. Una exhibición cuenta como activa si tiene al menos un número de exhibición con movimiento.</p>
 <div id="exhibitionKpis" class="cards" style="grid-template-columns:repeat(auto-fit,minmax(145px,1fr))"></div>
 <div style="overflow:auto;margin-top:12px"><h3>Resumen por tipo de exhibición</h3><table><thead><tr><th>Tipo</th><th class="r">Total instalado</th><th class="r">Con movimiento</th><th class="r">Sin movimiento</th><th class="r">% con movimiento</th></tr></thead><tbody id="exhibitionTypeRows"></tbody></table></div>
-<div style="overflow:auto;margin-top:16px"><h3>Detalle por tienda y tipo</h3><p class="note">Cada celda muestra exhibiciones con movimiento / total instalado. El total de Costillas (740) procede de la columna C del archivo COSTILLAS COMPLETAS (1).xlsx; los demás tipos proceden de Exhibiciones (32). El movimiento se calcula con el número de exhibición del detalle diario importado.</p><table><thead id="exhibitionMatrixHead"></thead><tbody id="exhibitionMatrixRows"></tbody></table></div>
+<div style="overflow:auto;margin-top:16px"><h3>Detalle por tienda y tipo</h3><p class="note">Cada celda muestra exhibiciones con movimiento / total instalado. El total de Costillas (740) procede de la columna C del archivo COSTILLAS COMPLETAS (1).xlsx; los demás tipos proceden de Exhibiciones (32). El movimiento se calcula con Num.Exhibición; si ese campo falta en un registro histórico, se recupera del campo Info Concatenada.</p><table><thead id="exhibitionMatrixHead"></thead><tbody id="exhibitionMatrixRows"></tbody></table></div>
 <p class="note" id="exhibitionControlNote"></p>
 </section>
 <section class="panel" id="modelCoveragePanel">
@@ -51,7 +51,15 @@ function isBackpackItem(row){const sub=norm(bagSubcategory(row));return sub==='b
 function belongsToCategory(row){if(currentCategory==='calcetines')return norm(row.typeExhibition).includes('costilla')&&isCalcetinesItem(row);if(isCalcetinesItem(row)||!isCommercialLine(row))return false;if(currentCategory==='mochilas')return isBackpackItem(row);if(currentCategory==='bolsas')return !isBackpackItem(row);return true}
 function categoryLabel(){return ({calcetines:'Calcetines',bolsas:'Bolsas',mochilas:'Mochilas',totalbolsas:'Total Bolsas'})[currentCategory]||'Calcetines'}
 function categoryDescription(){if(currentCategory==='calcetines')return 'Vista exclusiva de exhibiciones tipo COSTILLAS cuyo Grupo Segmento corresponde a Calcetines. Excluye Barcos, Árboles, Islas y cualquier otro tipo de exhibición.';const rule='Solo incluye artículos del catálogo maestro con ESTATUS COMERCIAL exactamente LINEA; se excluyen TEMPORADA, LINEA X INVENTARIO, OFERTA, OUTLET y demás estatus.';if(currentCategory==='mochilas')return 'Incluye BACKPACK y MALETA DE ENTRENAMIENTO según SUBCATEGORÍA del catálogo. '+rule;if(currentCategory==='bolsas')return 'Incluye subcategorías de Bolsas distintas de BACKPACK y MALETA DE ENTRENAMIENTO. '+rule;return 'Incluye todos los artículos LINEA de Bolsas y Mochilas. '+rule}
-function rowsForCategory(rows){return (rows||[]).filter(belongsToCategory)}
+function normalizeDetailClassification(row){
+ const info=String(row.info||row.infoConcatenada||'').trim();
+ const parts=info.split(/\s*-\s*/);
+ const typeExhibition=String(row.typeExhibition||parts[0]||'').trim().toUpperCase();
+ const segment=String(row.segment||parts[1]||'').trim().toUpperCase();
+ const numExhibition=String(row.numExhibition||parts.slice(2).join('-')||'').trim();
+ return {...row,typeExhibition,segment,numExhibition};
+}
+function rowsForCategory(rows){return (rows||[]).map(normalizeDetailClassification).filter(belongsToCategory)}
 function reportForCategory(report){const details=rowsForCategory(report.details||[]).filter(isEligibleCostilla);const rows=aggregateDetail(details);return {...report,rows,details};}
 function readDetail(m){const hi=findHeader(m);if(hi<0)return {error:'No encontré los encabezados del detalle en las primeras 50 filas. Encabezados detectados: '+(m[0]||[]).join(' | ')+'. Exporta la hoja de detalle ReporteXUbicacion, no la tabla dinámica.'};const heads=m[hi].map(v=>String(v).trim()),n=heads.map(norm),find=f=>{const i=n.findIndex(f);return i<0?null:i},si=find(x=>['sucursal','tienda','store'].includes(x))??find(x=>x.includes('sucursal')),ii=find(x=>x.includes('infoconcatenada')),pi=find(x=>x==='pzassurtidas'||x==='piezassurtidas'||((x.includes('pzas')||x.includes('piezas'))&&x.includes('surtid'))),mi=find(x=>x==='surtidas'||x==='importesurtidos'||x==='importesurtida'||(x.includes('importe')&&!x.includes('piezas'))),ti=find(x=>x.includes('tipoexhib')),pri=find(x=>x==='precio'||x.includes('preciounitario')),idi=find(x=>x==='idarticulo'||x.includes('idarticulo')),nei=find(x=>x.includes('exhibicion')&&(x.includes('num')||x.includes('numero')||x.startsWith('no')||x.startsWith('nro')||x.includes('nro')))??find(x=>x==='exhibicion'||x==='exhibicionnumero'),sgi=find(x=>x.includes('gruposegmento')||x==='segmento'||x.includes('segmento'));if(si===null||(ii===null&&ti===null)||(pi===null&&mi===null))return {error:'Encontré encabezados, pero faltan columnas necesarias. Encabezados: '+heads.join(' | ')};const allRows=m.slice(hi+1).map(r=>({signature:JSON.stringify(r.map(v=>String(v==null?'':v).trim().replace(/\s+/g,' '))),store:String(r[si]||'').trim().toUpperCase(),info:String((ii!==null&&r[ii])||(ti!==null&&r[ti])||'').trim(),itemId:idi===null?'':String(r[idi]||'').trim(),numExhibition:nei===null?'':String(r[nei]||'').trim(),typeExhibition:ti===null?'':String(r[ti]||'').trim().toUpperCase(),segment:sgi===null?'SIN SEGMENTO':String(r[sgi]||'').trim().toUpperCase()||'SIN SEGMENTO',price:pri===null?0:num(r[pri]),pieces:pi===null?0:num(r[pi]),money:mi===null?0:num(r[mi])})).filter(r=>r.store);const stores=[...new Set(allRows.map(r=>canonicalStore(r.store)))];const rows=allRows.filter(r=>isEligibleCostilla(r));return stores.length?{rows,heads,stores}:{error:'Encontré los encabezados, pero no hay tiendas identificables debajo de ellos.'}}
 function openLocalReportsDB(){return new Promise((resolve,reject)=>{const req=indexedDB.open('resurtido-costillas-local',1);req.onupgradeneeded=()=>{const db=req.result;if(!db.objectStoreNames.contains('reports'))db.createObjectStore('reports',{keyPath:'date'});};req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error||new Error('No se pudo abrir el almacenamiento local'));});}
@@ -159,14 +167,7 @@ function renderExhibitionControl(){
  const reportsInPeriod=periodReports();
  const hasReports=reportsInPeriod.length>0;
  const rawDetails=reportsInPeriod.flatMap(r=>(r.details||[]));
- const enrich=x=>{
-  const info=String(x.info||'').trim();
-  const parts=info.split(/\s*-\s*/);
-  const type=String(x.typeExhibition||parts[0]||'').trim().toUpperCase();
-  const segment=String(x.segment||parts[1]||'').trim().toUpperCase();
-  const number=String(x.numExhibition||parts.slice(2).join('-')||'').trim();
-  return {...x,typeExhibition:type,segment,numExhibition:number};
- };
+ const enrich=normalizeDetailClassification;
  const allItems=rawDetails.map(enrich).filter(x=>(Number(x.pieces)||0)>0);
  const items=currentCategory==='calcetines'
   ? allItems.filter(x=>norm(x.typeExhibition).includes('costilla')&&isCalcetinesItem(x))
