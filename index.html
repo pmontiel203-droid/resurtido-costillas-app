@@ -151,10 +151,29 @@ function exhibitionStoreKey(value){
  return s;
 }
 function buildExhibitionControlData(){
- const baseRows=Object.entries(EXHIBITION_BASE), movement=new Map(), items=periodItemRows().filter(x=>(Number(x.pieces)||0)>0);
- let withoutNumber=0;
+ const baseRows=Object.entries(EXHIBITION_BASE), movement=new Map();
+ // Leer el detalle original guardado, no el resumen agregado de la categoría.
+ // Así se conserva Tipo Exhibición (columna E) y Num.Exhibición (columna F).
+ const from=$('from').value,to=$('to').value;
+ const reports=history.filter(r=>(!from||r.date>=from)&&(!to||r.date<=to));
+ const items=reports.flatMap(r=>(r.details||[]).filter(x=>
+   (Number(x.pieces)||0)>0 && belongsToCategory(x)
+ ).map(x=>({...x})));
+ let withoutNumber=0,eligibleRows=0;
  for(const x of items){
-  const type=exhibitionTypeKey(x.typeExhibition),numEx=String(x.numExhibition||'').trim();
+  eligibleRows++;
+  // E y F son las fuentes principales. La lectura de Info Concatenada es
+  // únicamente respaldo para reportes históricos que se guardaron sin esos campos.
+  let type=exhibitionTypeKey(x.typeExhibition);
+  let numEx=String(x.numExhibition||'').trim();
+  if(!type && x.info){
+   const infoType=String(x.info).split(/[-–—]/)[0].trim();
+   type=exhibitionTypeKey(infoType);
+  }
+  if(!numEx && x.info){
+   const parts=String(x.info).split(/[-–—]/).map(v=>v.trim()).filter(Boolean);
+   if(parts.length)numEx=parts[parts.length-1];
+  }
   if(!type)continue;
   if(!numEx){withoutNumber++;continue;}
   const key=exhibitionStoreKey(x.store)+'|'+type;
@@ -167,7 +186,7 @@ function buildExhibitionControlData(){
   const b=Number(types[t]||0),m=movement.get(exhibitionStoreKey(store)+'|'+t)?.size||0;
   totals[t].base+=b;totals[t].moved+=m;totalBase+=b;totalMoved+=m;
  }
- return {baseRows,movement,totals,totalBase,totalMoved,totalNoMove:Math.max(0,totalBase-totalMoved),withoutNumber};
+ return {baseRows,movement,totals,totalBase,totalMoved,totalNoMove:Math.max(0,totalBase-totalMoved),withoutNumber,eligibleRows};
 }
 function renderExhibitionControl(){
  const {baseRows,movement,totals,totalBase,totalMoved,totalNoMove,withoutNumber}=buildExhibitionControlData();
