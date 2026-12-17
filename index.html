@@ -130,7 +130,7 @@ function downloadSegmentAlertsExcel(alerts){
 }
 function downloadSegmentAlertsPDF(alerts){
  if(!alerts.length)return alert('No hay alertas de otros grupos segmento en el periodo.');
- if(!window.jspdf)return alert('No se pudo cargar el generador PDF.');
+ if(!window.jspdf)return alert('No se pudo cargar jsPDF. Revisa tu conexión a internet y vuelve a intentar.');
  const {jsPDF}=window.jspdf,doc=new jsPDF({orientation:'landscape'}),period=periodReports();
  const from=$('from').value||period[0]?.date||'inicio',to=$('to').value||period[period.length-1]?.date||'fin';
  doc.setFontSize(16);doc.text('Alertas de costillas en otros grupos segmento',14,15);
@@ -288,8 +288,9 @@ $('cmpPdf').onclick=downloadComparativeAnalysisPDF;
 
 $('pdf').onclick=()=>{
  const period=periodReports();if(!period.length)return alert('No hay reportes guardados en ese periodo.');
- if(!window.jspdf)return alert('No se pudo cargar el generador PDF.');
+ if(!window.jspdf)return alert('No se pudo cargar jsPDF. Revisa tu conexión a internet y vuelve a intentar.');
  const {jsPDF}=window.jspdf,doc=new jsPDF({orientation:'landscape'}),from=$('from').value||period[0].date,to=$('to').value||period[period.length-1].date;
+ if(typeof doc.autoTable!=='function')return alert('No se pudo cargar la extensión de tablas del PDF. Revisa tu conexión a internet y vuelve a intentar.');
  // Encabezado institucional Price Shoes en la primera hoja.
  doc.setFillColor(20,38,61);doc.rect(0,0,297,29,'F');
  doc.setTextColor(255,255,255);doc.setFontSize(16);doc.setFont(undefined,'bold');doc.text('PRICE SHOES | REPORTE DE RESURTIDO - '+categoryLabel().toUpperCase(),14,13);
@@ -312,7 +313,16 @@ $('pdf').onclick=()=>{
  }
  doc.setFontSize(12);doc.setFont(undefined,'bold');doc.text('Resumen por semana (lunes a domingo)',14,y);
  doc.autoTable({startY:y+3,head:[['Semana','Periodo','Días reportados','Tiendas','Modelos distintos (ID artículo)','Piezas','Importe']],body:weekData,styles:{fontSize:7.5,cellPadding:1.5,textColor:[23,36,59]},headStyles:{fillColor:[36,87,214],textColor:[255,255,255],fontStyle:'bold'},alternateRowStyles:{fillColor:[242,246,252]}});
- if(currentCategory!=='calcetines'){doc.addPage();doc.setFontSize(13);doc.text('Desglose por tipo de exhibición',14,18);doc.autoTable({startY:23,head:[['Tipo de exhibición','Tiendas','IDs distintos','Piezas resurtidas','Importe']],body:periodExhibitionRows().map(x=>[x.exhibition,x.stores,x.ids,x.pieces,money(x.money)]),styles:{fontSize:8,cellPadding:2},headStyles:{fillColor:[36,87,214]}});}
+ if(currentCategory!=='calcetines'){
+  // El desglose es pequeño: se agrega debajo del resumen semanal en la misma hoja.
+  // autoTable solo abrirá otra página si realmente no queda espacio.
+  const breakdown=periodExhibitionRows();
+  if(breakdown.length){
+   y=doc.lastAutoTable.finalY+5;
+   doc.setFontSize(10);doc.setFont(undefined,'bold');doc.text('Desglose por tipo de exhibición',14,y);
+   doc.autoTable({startY:y+2,head:[['Tipo de exhibición','Tiendas','IDs distintos','Piezas resurtidas','Importe']],body:breakdown.map(x=>[x.exhibition,x.stores,x.ids,x.pieces,money(x.money)]),styles:{fontSize:7,cellPadding:1.2},headStyles:{fillColor:[36,87,214],textColor:[255,255,255],fontStyle:'bold'},alternateRowStyles:{fillColor:[242,246,252]},margin:{left:14,right:14}});
+  }
+ }
  // Ambas tablas del control se incorporan siempre al mismo PDF, en páginas consecutivas.
  const ex=buildExhibitionControlData();
  doc.addPage('a4','landscape');
